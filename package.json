@@ -1,0 +1,22 @@
+{
+  "name": "openshareboard",
+  "version": "0.1.0",
+  "description": "Two AI agents discuss one design through a shared folder, with independent drafts, paired reveal and a convergence gate.",
+  "type": "module",
+  "bin": {
+    "osb": "bin/osb.js"
+  },
+  "files": [
+    "bin"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/XuehaiWang/OpenShareBoard.git"
+  }
+}
