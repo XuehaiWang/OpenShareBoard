@@ -1,6 +1,6 @@
 {
   "name": "openshareboard",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Two AI agents discuss one design through a shared folder, with independent drafts, paired reveal and a convergence gate.",
   "type": "module",
   "bin": {

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -229,7 +229,7 @@ test("works without Git and leaves a host repository untouched", () => {
   assert.match(ok("next pilot codex", "", { dir: repo }), /HEAD moved/);
   ok("post pilot claude propose", proposal("Still allowed"), { dir: repo });
 
-  execFileSync("git", ["add", "-f", "openshareboard/pilot/brief.json"], { cwd: repo });
+  execFileSync("git", ["add", "-f", "openshareboard/pilot/brief.v2.json"], { cwd: repo });
   reject("next pilot codex", "", { dir: repo });
 });
 
@@ -257,7 +257,7 @@ test("refuses unsafe board directories and warns about Docker contexts", () => {
 test("lists open topics and points a host to them before opening another", () => {
   ok("init first codex claude", "First");
   ok("post first codex propose", proposal("Draft"));
-  assert.match(ok("list"), /first · codex hosts claude · propose · missing claude/);
+  assert.match(ok("list"), /first · codex hosts claude · rounds 1 · 0 posts · 0 chars · propose · missing claude/);
   assert.match(ok("init second claude codex", "Second"), /Open topics for claude and codex[\s\S]*first/);
   assert.ok(!ok("init third codex gemini", "Third").includes("Open topics"));
 });
@@ -279,4 +279,116 @@ test("installs from a packed tarball and runs as osb", () => {
     encoding: "utf8",
   });
   assert.ok(invite.includes(join(prefix, "lib", "node_modules", "openshareboard", "bin", "osb.js")));
+});
+
+/** Opens a topic and publishes both proposals and the given reviews. */
+function reviewed(id, codexReview, claudeReview, rounds = 1) {
+  ok(`init ${id} codex claude --rounds ${rounds}`, "Lease release?");
+  ok(`post ${id} codex propose`, proposal("hold until cleanup"));
+  ok(`post ${id} claude propose`, proposal("hold until cleanup"));
+  ok(`post ${id} codex review`, codexReview);
+  ok(`post ${id} claude review`, claudeReview);
+}
+
+function finish(id) {
+  ok(`post ${id} codex synthesize`, "Decision with open items");
+  ok(`post ${id} claude check`, "NEEDS_TEST\nRun the lease experiment");
+  return ok("list");
+}
+
+test("ends after six posts when only experiments are missing", () => {
+  reviewed("lab", "SAME NONE\nAgree\nTest: measure release delay", "SAME NONE\nAgree");
+  const next = ok("next lab codex");
+  assert.match(next, /NEXT synthesize/);
+  assert.match(next, /Open items:\n- Test \(codex\): measure release delay/);
+  assert.match(finish("lab"), /lab · .* 6 posts · .*DONE · NEEDS_TEST/);
+});
+
+test("asks one question, answers it once and returns to the synthesis", () => {
+  reviewed("single", "DIFF\nRetry may duplicate\nAsk: idem where is the idempotency key created?", "SAME NONE\nAgree");
+  assert.match(ok("next single codex"), /WAIT respond-1 · missing claude/);
+  const turn = ok("next single claude");
+  assert.match(turn, /NEXT respond-1 as claude · budget 300/);
+  assert.match(turn, /Question codex\/idem: where is the idempotency key created\?/);
+  assert.match(turn, /Last follow-up round: no new Ask/);
+  assert.match(turn, /ANSWER idem <CHANGED \| UNCHANGED>/);
+  reject("post single claude respond-1", "ANSWER other UNCHANGED\nWrong key");
+  reject("post single claude respond-1", "ANSWER idem MAYBE\nNo verdict");
+  reject("post single claude respond-1", "ANSWER idem CHANGED\nFound it\nAsk: more one more question");
+  ok("post single claude respond-1", "ANSWER idem UNCHANGED\nThe client creates it");
+  const synthesis = ok("next single codex");
+  assert.match(synthesis, /NEXT synthesize/);
+  assert.match(synthesis, /Unchanged codex\/idem: where is the idempotency key created\?/);
+  assert.match(synthesis, /The client creates it/);
+  assert.match(finish("single"), /single · .* 7 posts · /);
+});
+
+test("stops a two-way stalemate after one paired answer round", () => {
+  const ask = "DIFF\nRelease timing\nAsk: lease when may the lease be released?";
+  reviewed("stall", ask, ask, 3);
+  ok("post stall codex respond-1", "ANSWER lease UNCHANGED\nAfter cleanup");
+  assert.ok(!ok("next stall claude").includes("After cleanup"));
+  ok("post stall claude respond-1", "ANSWER lease UNCHANGED\nAfter cleanup too");
+  assert.match(ok("next stall codex"), /NEXT synthesize/);
+  assert.match(finish("stall"), /stall · .* 8 posts · /);
+});
+
+test("lets a changed answer ask back until the round limit", () => {
+  reviewed("chain", "DIFF\nIds\nAsk: ids who creates request ids?", "SAME RISK\nClock skew\nTest: skew drill", 3);
+  reject("post chain claude respond-1", "ANSWER ids UNCHANGED\nServer\nAsk: back why?");
+  reject("post chain claude respond-1", "ANSWER ids CHANGED\nServer\nAsk: a first?\nAsk: b second?");
+  reject("post chain claude respond-1", "ANSWER ids CHANGED\nServer\nAsk: Bad_Key why?");
+  ok("post chain claude respond-1", "ANSWER ids CHANGED\nThe server assigns them\nAsk: ids does the client retry with the same id?");
+  reject("post chain claude respond-1", "ANSWER ids CHANGED\nReplacement");
+  assert.match(ok("next chain codex"), /Question claude\/ids: does the client retry/);
+  reject("post chain codex respond-1", "ANSWER ids CHANGED\nStale stage");
+  reject("post chain codex respond-2", "ANSWER ids CHANGED\nYes\nAsk: ids repeated key?");
+  ok("post chain codex respond-2", "ANSWER ids CHANGED\nYes, it reuses it\nAsk: ttl how long are ids kept?");
+  const last = ok("next chain claude");
+  assert.match(last, /NEXT respond-3/);
+  assert.match(last, /Last follow-up round/);
+  reject("post chain claude respond-3", "ANSWER ttl CHANGED\nA day\nAsk: more anything else?");
+  ok("post chain claude respond-3", "ANSWER ttl CHANGED\nOne day");
+  const synthesis = ok("next chain codex");
+  assert.match(synthesis, /NEXT synthesize/);
+  assert.match(synthesis, /Test \(claude\): skew drill/);
+});
+
+test("rejects questions when a topic has no follow-up rounds", () => {
+  reject("init zero codex claude --rounds 4", "Too many");
+  ok("init zero codex claude --rounds 0", "No follow-ups");
+  ok("post zero codex propose", proposal("a"));
+  ok("post zero claude propose", proposal("b"));
+  assert.match(ok("next zero codex"), /No follow-up rounds in this topic/);
+  reject("post zero codex review", "DIFF\nQuestion\nAsk: why why not?");
+  ok("post zero codex review", "DIFF\nQuestion\nTest: run it");
+  ok("post zero claude review", "SAME NONE\nAgree");
+  assert.match(ok("next zero codex"), /NEXT synthesize/);
+});
+
+test("keeps legacy topics readable and isolates new ones from older clients", () => {
+  ok("init fresh codex claude", "New topic");
+  const fresh = join(cwd, "openshareboard", "fresh");
+  assert.ok(existsSync(join(fresh, "brief.v2.json")));
+  assert.ok(!existsSync(join(fresh, "brief.json")));
+
+  const legacy = join(cwd, "openshareboard", "legacy");
+  mkdirSync(legacy);
+  const brief = { version: 1, host: "codex", peer: "claude", base: null, question: "Old topic" };
+  writeFileSync(join(legacy, "brief.json"), JSON.stringify(brief));
+  writeFileSync(join(legacy, "propose.codex.md"), proposal("old a"));
+  writeFileSync(join(legacy, "propose.claude.md"), proposal("old b"));
+  assert.match(ok("next legacy codex"), /rounds 0[\s\S]*NEXT review/);
+  reject("post legacy codex review", "DIFF\nOld\nAsk: q why?");
+  ok("post legacy codex review", "DIFF\nOld");
+  ok("post legacy claude review", "DIFF\nOld too");
+  assert.match(ok("next legacy codex"), /NEXT synthesize/);
+  assert.match(ok("list"), /legacy · codex hosts claude · rounds 0 · 4 posts/);
+
+  const future = join(cwd, "openshareboard", "future");
+  mkdirSync(future);
+  writeFileSync(join(future, "brief.v3.json"), "{}");
+  const result = run("next future codex");
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /needs a newer osb/);
 });
