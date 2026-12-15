@@ -138,12 +138,26 @@ test("rejects invalid input, skipped stages and overwrites", () => {
   ok("post pilot claude propose", proposal("Original proposal"));
   reject("post pilot claude propose", proposal("Replacement"));
   reject("post pilot claude review");
-  assert.match(ok("post pilot codex propose", proposal("x".repeat(900))), /exceeds budget 800/);
+  ok("post pilot codex propose", proposal("Other proposal"));
   reject("post pilot codex synthesize");
   const visible = ok("show pilot");
   assert.match(visible, /Original brief/);
   assert.match(visible, /Original proposal/);
   assert.ok(!visible.includes("Replacement"));
+});
+
+test("allows 1500 characters for proposals and synthesis and warns without blocking longer posts", () => {
+  ok("init pilot codex claude", "Design review");
+  assert.match(ok("next pilot codex"), /NEXT propose as codex · budget 1500 chars/);
+  const draft = proposal("Draft").padStart(1500, "文");
+  assert.doesNotMatch(ok("post pilot codex propose", draft), /exceeds budget/);
+  assert.match(ok("post pilot claude propose", draft + "字"), /1501 chars exceeds budget 1500/);
+  assert.match(ok("next pilot codex"), /NEXT review as codex · budget 400 chars/);
+  ok("post pilot codex review", "DIFF\nCheck the assumptions");
+  ok("post pilot claude review", "SAME NONE\nNo further findings");
+  assert.match(ok("next pilot codex"), /NEXT synthesize as codex · budget 1500 chars/);
+  assert.doesNotMatch(ok("post pilot codex synthesize", "案".repeat(1500)), /exceeds budget/);
+  assert.match(ok("next pilot claude"), /NEXT check as claude · budget 400 chars/);
 });
 
 test("publishes exactly one complete post when two processes claim the same slot", async () => {

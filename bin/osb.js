@@ -29,7 +29,7 @@ Board: --dir <path>, else $OSB_DIR, else the board containing the current direct
 
 const stages = {
   propose: {
-    budget: 800,
+    budget: 1500,
     instruction:
       "Independent design. Do not read peer drafts. Give the design, its main cost and a test that could refute it, then end with the four labelled lines. Evidence names a file, test or calculation, or none.",
     template:
@@ -49,7 +49,7 @@ const stages = {
     template: "ANSWER <key> <CHANGED | UNCHANGED>\n<new fact or revision, or why nothing changes>",
   },
   synthesize: {
-    budget: 800,
+    budget: 1500,
     instruction:
       "Resolve each objection with evidence or mark it as needing a test. State the decision and its boundary, a test with a threshold, a rollback, and which peer evidence changed a decision (or: no collaboration gain). Keep unresolved questions and tests open: stopping is not agreement.",
     template: "<decision, boundary, test and threshold, rollback, collaboration gain>",
